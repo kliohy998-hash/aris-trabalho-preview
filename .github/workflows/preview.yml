@@ -20,26 +20,38 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm (TCG fallback via env)"
       - name: Render screens in emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          cores: 4
+          emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             mkdir -p preview-out
+            adb wait-for-device
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             for s in home form chat tasks group; do
               adb shell am force-stop app.aristrabalho
               adb shell am start -n app.aristrabalho/.PreviewActivity --es screen $s
-              sleep 9
+              sleep 12
               adb shell screencap -p /sdcard/preview-$s.png
               adb pull /sdcard/preview-$s.png preview-out/$s.png
             done
             ls -lh preview-out
       - name: Upload preview PNGs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: aris-trabalho-preview-pngs
